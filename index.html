@@ -1,0 +1,283 @@
+
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ドットファイター</title>
+<style>
+* { margin: 0; padding: 0; box-sizing: border-box; }
+body {
+  background: #000;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-height: 100vh;
+  font-family: monospace;
+}
+#ui {
+  color: #0f0;
+  font-size: 14px;
+  margin-bottom: 8px;
+  width: 480px;
+  display: flex;
+  justify-content: space-between;
+}
+canvas {
+  border: 2px solid #0f0;
+  display: block;
+  image-rendering: pixelated;
+}
+#message {
+  color: #0f0;
+  font-size: 18px;
+  margin-top: 12px;
+  text-align: center;
+  min-height: 28px;
+  letter-spacing: 2px;
+}
+#hint {
+  color: #0a0;
+  font-size: 12px;
+  margin-top: 6px;
+  letter-spacing: 1px;
+}
+</style>
+</head>
+<body>
+<div id="ui">
+  <span>SCORE: <span id="score">0</span></span>
+  <span>HI: <span id="hi">0</span></span>
+</div>
+<canvas id="c" width="480" height="320"></canvas>
+<div id="message">PRESS SPACE TO START</div>
+<div id="hint">SPACE:上昇　←→:左右移動　離すと下降</div>
+
+<script>
+const c = document.getElementById('c');
+const ctx = c.getContext('2d');
+const W = 480, H = 320;
+const SCALE = 2;
+
+// 自機ドット (8x8)
+const PLAYER_SPRITE = [
+  [0,0,1,1,1,0,0,0],
+  [0,1,1,1,1,1,0,0],
+  [1,1,1,1,1,1,1,0],
+  [1,1,1,0,1,1,1,1],
+  [1,1,1,1,1,1,1,0],
+  [0,1,1,1,1,1,0,0],
+  [0,0,1,1,1,0,0,0],
+  [0,0,0,1,0,0,0,0],
+];
+
+// 敵ドット (10x10)
+const ENEMY_SPRITE = [
+  [0,0,0,1,1,1,1,0,0,0],
+  [0,0,1,1,1,1,1,1,0,0],
+  [0,1,1,0,1,1,0,1,1,0],
+  [1,1,1,1,1,1,1,1,1,1],
+  [1,1,1,1,1,1,1,1,1,1],
+  [1,0,1,1,1,1,1,1,0,1],
+  [1,1,1,1,1,1,1,1,1,1],
+  [0,1,1,0,1,1,0,1,1,0],
+  [0,0,1,1,1,1,1,1,0,0],
+  [0,0,0,1,1,1,1,0,0,0],
+];
+
+function drawSprite(sprite, x, y, color) {
+  ctx.fillStyle = color;
+  for (let row = 0; row < sprite.length; row++) {
+    for (let col = 0; col < sprite[row].length; col++) {
+      if (sprite[row][col]) {
+        ctx.fillRect(
+          Math.floor(x) + col * SCALE,
+          Math.floor(y) + row * SCALE,
+          SCALE, SCALE
+        );
+      }
+    }
+  }
+}
+
+const keys = {};
+window.addEventListener('keydown', e => {
+  keys[e.code] = true;
+  if (e.code === 'Space') e.preventDefault();
+  if (e.code === 'ArrowLeft' || e.code === 'ArrowRight') e.preventDefault();
+  if (!running && e.code === 'Space') startGame();
+});
+window.addEventListener('keyup', e => { keys[e.code] = false; });
+
+let player, enemies, score, hiScore, running, lastTime, spawnTimer, spawnInterval, startTime;
+
+hiScore = 0;
+
+function startGame() {
+  player = {
+    x: 60,
+    y: H / 2 - 8,
+    vy: 0,
+    vx: 0,
+    w: 8 * SCALE,
+    h: 8 * SCALE,
+  };
+  enemies = [];
+  score = 0;
+  running = true;
+  spawnTimer = 0;
+  spawnInterval = 1800;
+  startTime = performance.now();
+  lastTime = startTime;
+  document.getElementById('message').textContent = '';
+  requestAnimationFrame(loop);
+}
+
+function spawnEnemy() {
+  const angle = (Math.random() * 60 - 30) * Math.PI / 180;
+  const speed = 2.5 + Math.random() * 2;
+  enemies.push({
+    x: W + 10,
+    y: 40 + Math.random() * (H - 80),
+    vx: -Math.cos(angle) * speed,
+    vy: Math.sin(angle) * speed,
+    w: 10 * SCALE,
+    h: 10 * SCALE,
+  });
+}
+
+function loop(now) {
+  if (!running) return;
+  const dt = now - lastTime;
+  lastTime = now;
+
+  // スコア更新（生存時間）
+  score = Math.floor((now - startTime) / 100);
+  document.getElementById('score').textContent = score;
+
+  // スポーン
+  spawnTimer += dt;
+  if (spawnTimer >= spawnInterval) {
+    spawnEnemy();
+    spawnTimer = 0;
+    spawnInterval = Math.max(600, spawnInterval - 30);
+  }
+
+  // 自機移動
+  const gravity = 0.18;
+  const lift = -0.35;
+  const hSpeed = 3;
+
+  if (keys['Space']) {
+    player.vy += lift;
+  } else {
+    player.vy += gravity;
+  }
+  player.vy = Math.max(-5, Math.min(5, player.vy));
+
+  if (keys['ArrowLeft']) player.vx = -hSpeed;
+  else if (keys['ArrowRight']) player.vx = hSpeed;
+  else player.vx *= 0.7;
+
+  player.x += player.vx;
+  player.y += player.vy;
+
+  // 壁判定
+  if (
+    player.x < 0 || player.x + player.w > W ||
+    player.y < 0 || player.y + player.h > H
+  ) {
+    gameOver();
+    return;
+  }
+
+  // 敵移動＆当たり判定
+  for (let e of enemies) {
+    e.x += e.vx;
+    e.y += e.vy;
+
+    // 簡易AABB（少し内側で判定してドット感に合わせる）
+    const margin = SCALE * 2;
+    if (
+      player.x + margin < e.x + e.w - margin &&
+      player.x + player.w - margin > e.x + margin &&
+      player.y + margin < e.y + e.h - margin &&
+      player.y + player.h - margin > e.y + margin
+    ) {
+      gameOver();
+      return;
+    }
+  }
+
+  // 画面外に出た敵を削除
+  enemies = enemies.filter(e => e.x + e.w > -20 && e.y > -50 && e.y < H + 50);
+
+  // 描画
+  ctx.fillStyle = '#000';
+  ctx.fillRect(0, 0, W, H);
+
+  // グリッド（MSXっぽい雰囲気）
+  ctx.strokeStyle = '#001800';
+  ctx.lineWidth = 1;
+  for (let x = 0; x < W; x += 16) {
+    ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, H); ctx.stroke();
+  }
+  for (let y = 0; y < H; y += 16) {
+    ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y); ctx.stroke();
+  }
+
+  // 敵
+  for (let e of enemies) {
+    drawSprite(ENEMY_SPRITE, e.x, e.y, '#f00');
+  }
+
+  // 自機
+  drawSprite(PLAYER_SPRITE, player.x, player.y, '#0f0');
+
+  requestAnimationFrame(loop);
+}
+
+function gameOver() {
+  running = false;
+  if (score > hiScore) {
+    hiScore = score;
+    document.getElementById('hi').textContent = hiScore;
+  }
+  // フラッシュ演出
+  let flash = 0;
+  const flashInterval = setInterval(() => {
+    ctx.fillStyle = flash % 2 === 0 ? '#200000' : '#000';
+    ctx.fillRect(0, 0, W, H);
+    flash++;
+    if (flash >= 6) {
+      clearInterval(flashInterval);
+      ctx.fillStyle = '#000';
+      ctx.fillRect(0, 0, W, H);
+      ctx.fillStyle = '#f00';
+      ctx.font = 'bold 24px monospace';
+      ctx.textAlign = 'center';
+      ctx.fillText('GAME OVER', W / 2, H / 2 - 16);
+      ctx.fillStyle = '#0f0';
+      ctx.font = '16px monospace';
+      ctx.fillText('SCORE: ' + score, W / 2, H / 2 + 16);
+      ctx.textAlign = 'left';
+      document.getElementById('message').textContent = 'PRESS SPACE TO RETRY';
+    }
+  }, 80);
+}
+
+// 初期画面
+ctx.fillStyle = '#000';
+ctx.fillRect(0, 0, W, H);
+ctx.fillStyle = '#0f0';
+ctx.font = 'bold 28px monospace';
+ctx.textAlign = 'center';
+ctx.fillText('DOT FIGHTER', W / 2, H / 2 - 20);
+ctx.font = '14px monospace';
+ctx.fillStyle = '#0a0';
+ctx.fillText('- SURVIVAL -', W / 2, H / 2 + 10);
+ctx.textAlign = 'left';
+</script>
+</body>
+</html>
